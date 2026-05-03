@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AgroPest — Autonomous Pest Detection Dashboard</title>
+  <link rel="stylesheet" href="style.css"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <!-- Chart.js for bar / area charts (replaces Recharts) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════
+     HEADER
+════════════════════════════════════════ -->
+<header id="header">
+  <div class="hd-brand">
+    <div class="hd-logo">AP</div>
+    <div>
+      <div class="hd-title">Autonomous Pest Detection &amp; Intervention</div>
+      <div class="hd-sub">Edge AI — Pi 4 + ESP32 — YOLOv11n NCNN</div>
+    </div>
+  </div>
+
+  <nav id="nav">
+    <button class="nav-btn active" data-tab="monitoring">Monitoring</button>
+    <button class="nav-btn" data-tab="control">Control</button>
+    <button class="nav-btn" data-tab="analytics">Analytics</button>
+  </nav>
+
+  <div class="hd-right">
+    <div class="ws-pill">
+      <div id="ws-dot" class="ws-dot"></div>
+      <span id="ws-label" class="ws-label mono">CONNECTING</span>
+      <span id="ws-sub" class="ws-sub"></span>
+    </div>
+    <div class="dot-label"><div id="dot-pi"  class="dot red"></div><span>Pi 4</span></div>
+    <div class="dot-label"><div id="dot-esp" class="dot red"></div><span>ESP32</span></div>
+    <div class="dot-label"><div id="dot-cam" class="dot red"></div><span>Cam</span></div>
+    <span id="uptime" class="mono uptime">00:00:00</span>
+    <div id="estop-badge" class="estop-badge hidden">E-STOP</div>
+  </div>
+</header>
+
+<!-- ════════════════════════════════════════
+     METRICS BAR
+════════════════════════════════════════ -->
+<div id="metrics-bar">
+  <span class="met"><span class="met-l">Dets</span><span id="m-dets"  class="met-v mono">0</span></span>
+  <span class="met"><span class="met-l">Sprays</span><span id="m-sprays" class="met-v mono">0</span></span>
+  <span class="met"><span class="met-l">Inf</span><span id="m-inf"   class="met-v mono">--</span></span>
+  <span class="met"><span class="met-l">FPS</span><span id="m-fps"   class="met-v mono">--</span></span>
+  <span class="met"><span class="met-l">CPU</span><span id="m-cpu"   class="met-v mono">--</span></span>
+  <span class="met"><span class="met-l">Bat</span><span id="m-bat"   class="met-v mono">--</span></span>
+  <div class="met-right">
+    <div id="spray-dot" class="dot grey"></div>
+    <span id="spray-status" class="spray-status">Standby</span>
+    <div id="state-pill" class="state-pill idle">IDLE</div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     CONTENT AREA
+════════════════════════════════════════ -->
+<div id="content">
+
+  <!-- ─── TAB: MONITORING ─── -->
+  <div id="tab-monitoring" class="tab-pane active">
+    <div class="mon-layout">
+
+      <!-- LEFT: video + log -->
+      <div class="mon-left">
+        <!-- Video panel -->
+        <div id="video-panel" class="video-panel">
+          <!-- Live JPEG shown here when Pi connected -->
+          <img id="live-img" src="" alt="live feed" style="display:none"/>
+          <!-- Demo canvas overlays -->
+          <div id="demo-boxes" class="demo-boxes"></div>
+          <!-- HUD top-left -->
+          <div id="hud-tl" class="hud-pill">
+            <div id="hud-dot" class="dot red pulse"></div>
+            <span id="hud-label" class="hud-txt">DEMO — CAM_01</span>
+            <span id="hud-fps"   class="hud-fps">320×240 @ --fps</span>
+          </div>
+          <!-- HUD top-right -->
+          <div id="hud-tr" class="hud-pill">
+            <span class="hud-fps">YOLOv11n NCNN · </span>
+            <span id="hud-ms" class="hud-txt">--</span>
+          </div>
+          <!-- Spray flash overlay -->
+          <div id="spray-flash" class="spray-flash hidden"></div>
+          <!-- Demo mode banner -->
+          <div id="demo-banner" class="demo-banner">DEMO MODE — Pi not connected</div>
+        </div>
+
+        <!-- Detection log -->
+        <div class="det-log-wrap">
+          <div class="det-log-header">
+            <span class="sect-title">Detection log</span>
+            <span id="conf-label-mon" class="dim">conf threshold: 60%</span>
+          </div>
+          <div id="det-log" class="det-log"></div>
+          <div id="det-empty" class="det-empty">Waiting for detections…</div>
+        </div>
+      </div>
+
+      <!-- RIGHT: telemetry -->
+      <div class="tel-sidebar">
+        <!-- System status -->
+        <div class="tel-card">
+          <div class="sect-title">System status</div>
+          <div class="tel-rows">
+            <div class="tel-row"><span class="dim">Mode</span>   <div id="tel-mode-pill" class="state-pill idle">IDLE</div></div>
+            <div class="tel-row"><span class="dim">FPS</span>    <span id="tel-fps"   class="mono green">--</span></div>
+            <div class="tel-row"><span class="dim">Latency</span><span id="tel-lat"   class="mono">--</span></div>
+            <div class="tel-row"><span class="dim">CPU</span>    <span id="tel-cpu"   class="mono">--</span></div>
+            <div class="tel-row"><span class="dim">Battery</span><span id="tel-bat"   class="mono">--</span></div>
+            <div class="tel-row"><span class="dim">Frames</span> <span id="tel-frames" class="mono">0</span></div>
+            <div class="tel-row"><span class="dim">WS clients</span><span id="tel-ws" class="mono">0</span></div>
+          </div>
+        </div>
+
+        <!-- Obstacle sensors -->
+        <div class="tel-card" style="margin-top:6px">
+          <div class="sect-title" style="margin-bottom:8px">Obstacle sensors</div>
+          <div class="sonar-item">
+            <div class="sonar-row"><span class="dim">Front</span><span id="s-front" class="mono">--</span></div>
+            <div class="sonar-bar"><div id="sb-front" class="sonar-fill green" style="width:0%"></div></div>
+          </div>
+          <div class="sonar-item">
+            <div class="sonar-row"><span class="dim">Left</span><span id="s-left" class="mono">--</span></div>
+            <div class="sonar-bar"><div id="sb-left" class="sonar-fill green" style="width:0%"></div></div>
+          </div>
+          <div class="sonar-item">
+            <div class="sonar-row"><span class="dim">Right</span><span id="s-right" class="mono">--</span></div>
+            <div class="sonar-bar"><div id="sb-right" class="sonar-fill green" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <!-- FPS sparkline -->
+        <div class="tel-card" style="margin-top:6px">
+          <div class="sect-title" style="margin-bottom:8px">Inference FPS</div>
+          <canvas id="fps-chart" height="70"></canvas>
+          <div class="fps-footer">
+            <span class="dim">target: 10 FPS</span>
+            <span id="fps-avg" class="mono green">-- avg</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── TAB: CONTROL ─── -->
+  <div id="tab-control" class="tab-pane">
+    <div class="ctrl-layout">
+
+      <!-- Joystick area -->
+      <div class="joystick-area">
+        <!-- Movement joystick -->
+        <div class="joy-wrap">
+          <div class="joy-label">MOVEMENT</div>
+          <div id="joy-move" class="joystick" data-color="#4FC3F7">
+            <div class="joy-cross-h"></div>
+            <div class="joy-cross-v"></div>
+            <span class="joy-dir top">FWD</span>
+            <span class="joy-dir bottom">REV</span>
+            <span class="joy-dir left">LEFT</span>
+            <span class="joy-dir right">RIGHT</span>
+            <div id="joy-move-knob" class="joy-knob" style="--kc:#4FC3F7"></div>
+            <svg id="joy-move-line" class="joy-line-svg" width="155" height="155"></svg>
+          </div>
+          <div class="joy-hint mono">WASD / Arrows</div>
+        </div>
+
+        <!-- Centre controls -->
+        <div class="ctrl-centre">
+          <button id="btn-estop" class="btn-estop">
+            <span class="estop-txt">STOP</span>
+            <span class="estop-key">X</span>
+          </button>
+          <button id="btn-spray" class="btn-spray">
+            <span>💧</span>
+            <span class="spray-key">SPACE</span>
+          </button>
+          <div id="ctrl-mode-badge" class="ctrl-mode-badge">AUTO</div>
+        </div>
+
+        <!-- Spray aim joystick -->
+        <div class="joy-wrap">
+          <div class="joy-label">SPRAY AIM</div>
+          <div id="joy-aim" class="joystick" data-color="#FFA726">
+            <div class="joy-cross-h"></div>
+            <div class="joy-cross-v"></div>
+            <span class="joy-dir top">UP</span>
+            <span class="joy-dir bottom">DOWN</span>
+            <span class="joy-dir left">←</span>
+            <span class="joy-dir right">→</span>
+            <div id="joy-aim-knob" class="joy-knob" style="--kc:#FFA726"></div>
+            <svg id="joy-aim-line" class="joy-line-svg" width="140" height="140"></svg>
+          </div>
+          <div class="joy-hint mono">Q / E + ↑↓</div>
+        </div>
+      </div>
+
+      <!-- Keyboard hints bar -->
+      <div id="kb-hints" class="kb-hints">
+        <div id="kb-w"     class="key-hint" data-key="w">W <span>Fwd</span></div>
+        <div id="kb-s"     class="key-hint" data-key="s">S <span>Rev</span></div>
+        <div id="kb-a"     class="key-hint" data-key="a">A <span>Left</span></div>
+        <div id="kb-d"     class="key-hint" data-key="d">D <span>Right</span></div>
+        <div class="kb-div"></div>
+        <div id="kb-q"     class="key-hint" data-key="q">Q <span>Aim L</span></div>
+        <div id="kb-e"     class="key-hint" data-key="e">E <span>Aim R</span></div>
+        <div class="kb-div"></div>
+        <div id="kb-spc"   class="key-hint green-key" data-key=" ">SPC <span>Spray</span></div>
+        <div id="kb-shift" class="key-hint amber-key" data-key="shift">SHIFT <span>Boost</span></div>
+        <div id="kb-x"     class="key-hint red-key" data-key="x">X <span>E-Stop</span></div>
+        <div id="kb-r"     class="key-hint" data-key="r">R <span>Auto</span></div>
+        <div class="kb-div"></div>
+        <div id="kb-1"     class="key-hint" data-key="1">1 <span>50%</span></div>
+        <div id="kb-2"     class="key-hint" data-key="2">2 <span>65%</span></div>
+        <div id="kb-3"     class="key-hint" data-key="3">3 <span>85%</span></div>
+      </div>
+
+      <!-- Param panels -->
+      <div class="param-grid">
+        <div class="panel">
+          <div class="panel-title">Detection thresholds</div>
+          <div class="panel-sub">Sent live to Pi node</div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Pest (SPRAY)</span><span id="conf-val" class="mono blue">60%</span></div>
+            <input id="sl-conf" type="range" min="10" max="95" value="60"/>
+          </div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Damage (ALERT)</span><span id="conf-dmg-val" class="mono blue">55%</span></div>
+            <input id="sl-confdmg" type="range" min="10" max="95" value="55"/>
+          </div>
+          <div class="panel-note">Keys: 1=50% &nbsp;2=65% &nbsp;3=85%</div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">PID navigation</div>
+          <div class="panel-sub">Row-following tuning</div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Kp</span><span id="pid-kp-val" class="mono blue">2.0</span></div>
+            <input id="sl-kp" type="range" min="0" max="50" value="20"/>
+          </div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Ki</span><span id="pid-ki-val" class="mono blue">0.10</span></div>
+            <input id="sl-ki" type="range" min="0" max="100" value="10"/>
+          </div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Kd</span><span id="pid-kd-val" class="mono blue">0.50</span></div>
+            <input id="sl-kd" type="range" min="0" max="200" value="50"/>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Motor</div>
+          <div class="panel-sub">ESP32 PWM</div>
+          <div class="slider-row">
+            <div class="sl-head"><span class="dim">Base speed</span><span id="spd-val" class="mono blue">150</span></div>
+            <input id="sl-spd" type="range" min="50" max="255" value="150"/>
+          </div>
+          <div class="mini-info-row">
+            <div class="mini-info"><div class="dim">Front</div><div id="mi-front" class="mono">--</div></div>
+            <div class="mini-info"><div class="dim">L</div><div id="mi-left" class="mono">--</div></div>
+            <div class="mini-info"><div class="dim">R</div><div id="mi-right" class="mono">--</div></div>
+            <div class="mini-info"><div class="dim">CPU</div><div id="mi-cpu" class="mono">--</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── TAB: ANALYTICS ─── -->
+  <div id="tab-analytics" class="tab-pane">
+    <div class="analytics-inner">
+      <!-- Summary cards -->
+      <div id="sum-grid" class="sum-grid">
+        <div class="sum-card"><div class="sc-label">Detections</div>    <div id="sc-dets"   class="sc-val mono" style="color:#0F4C81">0</div>  <div class="sc-sub">All classes</div></div>
+        <div class="sum-card"><div class="sc-label">Spray events</div>  <div id="sc-sprays" class="sc-val mono" style="color:#167737">0</div>  <div id="sc-sprays-sub" class="sc-sub">conf ≥ 60%</div></div>
+        <div class="sum-card"><div class="sc-label">Spray rate</div>    <div id="sc-rate"   class="sc-val mono" style="color:#E65100">0%</div> <div class="sc-sub">Spray / Det</div></div>
+        <div class="sum-card"><div class="sc-label">Avg FPS</div>       <div id="sc-fps"    class="sc-val mono" style="color:#1565C0">--</div> <div class="sc-sub">NCNN Pi 4</div></div>
+        <div class="sum-card"><div class="sc-label">WS status</div>     <div id="sc-ws"     class="sc-val mono" style="color:#E65100">DEMO</div><div id="sc-ws-sub" class="sc-sub">Demo mode</div></div>
+      </div>
+
+      <!-- Charts row -->
+      <div class="chart-row">
+        <div class="chart-card">
+          <div class="panel-title">Class distribution</div>
+          <div class="panel-sub">Bounding box counts by class</div>
+          <canvas id="class-chart" height="200"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="panel-title">Inference FPS</div>
+          <div class="panel-sub">YOLOv11n NCNN on ARM Cortex-A72</div>
+          <canvas id="fps-chart2" height="200"></canvas>
+        </div>
+      </div>
+
+      <!-- Intervention log -->
+      <div class="log-card">
+        <div class="panel-title">Intervention log</div>
+        <div class="panel-sub">Spray events from Pi node</div>
+        <table class="int-table">
+          <thead>
+            <tr><th>ID</th><th>Time</th><th>Class</th><th>Conf</th><th>Action</th></tr>
+          </thead>
+          <tbody id="int-log-body">
+            <tr id="int-empty"><td colspan="5" class="int-empty-cell">No interventions yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /content -->
+
+<!-- ════════════════════════════════════════
+     FOOTER
+════════════════════════════════════════ -->
+<footer id="footer">
+  <span>YOLOv11n NCNN @ 320px · Pi 4 (4GB) · No accelerator · <span id="footer-ws"></span></span>
+  <span>Dept. of Computer Engineering — UNILAG 2025/2026</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
